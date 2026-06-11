@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Hotel Voice Agent</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      max-width: 600px;
+      margin: 40px auto;
+      text-align: center;
+      background: #f5f6fa;
+      color: #2d3436;
+    }
+    h1 { color: #2d3436; }
+    select {
+      font-size: 16px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      margin-bottom: 10px;
+    }
+    button {
+      font-size: 18px;
+      padding: 16px 36px;
+      margin: 15px 8px;
+      cursor: pointer;
+      border: none;
+      border-radius: 50px;
+      background: #6c5ce7;
+      color: white;
+      font-weight: bold;
+      transition: transform 0.1s, background 0.2s;
+    }
+    button:hover { background: #5a4cdb; }
+    button:active { transform: scale(0.97); }
+    button.listening {
+      background: #e74c3c;
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(231,76,60,0.5); }
+      70% { box-shadow: 0 0 0 15px rgba(231,76,60,0); }
+      100% { box-shadow: 0 0 0 0 rgba(231,76,60,0); }
+    }
+    #status {
+      margin: 10px;
+      font-size: 15px;
+      color: #636e72;
+      min-height: 20px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #ccc;
+      border-top: 2px solid #6c5ce7;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #conversation {
+      text-align: left;
+      margin-top: 20px;
+    }
+    .msg {
+      padding: 12px 16px;
+      margin: 8px 0;
+      border-radius: 14px;
+      max-width: 80%;
+      word-wrap: break-word;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .user {
+      background: #6c5ce7;
+      color: white;
+      margin-left: auto;
+      border-bottom-right-radius: 2px;
+    }
+    .agent {
+      background: white;
+      margin-right: auto;
+      border-bottom-left-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>🏨 Hotel Voice Agent</h1>
+
+  <div>
+    <label for="langSelect">Language: </label>
+    <select id="langSelect">
+      <option value="en-US" data-name="English">English</option>
+      <option value="hi-IN" data-name="Hindi">हिन्दी (Hindi)</option>
+      <option value="ta-IN" data-name="Tamil">தமிழ் (Tamil)</option>
+    </select>
+  </div>
+
+  <button id="talkBtn">🎤 Hold to Talk</button>
+  <button id="stopBtn" style="background:#636e72;">🔇 Stop Speaking</button>
+  <div id="status">Click the button and speak</div>
+  <div id="conversation"></div>
+
+  <script>
+    const talkBtn = document.getElementById("talkBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const status = document.getElementById("status");
+    const conversation = document.getElementById("conversation");
+    const langSelect = document.getElementById("langSelect");
+
+    const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+    recognition.interimResults = false;
+
+    let listening = false;
+
+    talkBtn.addEventListener("click", () => {
+      if (listening) return;
+      listening = true;
+      recognition.lang = langSelect.value;
+      talkBtn.classList.add("listening");
+      talkBtn.innerText = "🎙️ Listening...";
+      status.innerHTML = "Listening...";
+      recognition.start();
+    });
+
+    stopBtn.addEventListener("click", () => {
+      speechSynthesis.cancel();
+    });
+
+    recognition.onend = () => {
+      listening = false;
+      talkBtn.classList.remove("listening");
+      talkBtn.innerText = "🎤 Hold to Talk";
+    };
+
+    recognition.onresult = async (event) => {
+      const text = event.results[0][0].transcript;
+      const langName = langSelect.options[langSelect.selectedIndex].dataset.name;
+      addMessage(text, "user");
+      status.innerHTML = 'Thinking <span class="spinner"></span>';
+
+      try {
+        const res = await fetch("http://127.0.0.1:8000/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, language: langName })
+        });
+        const data = await res.json();
+
+        let replyText = typeof data.reply === "string" ? data.reply : JSON.stringify(data.reply);
+        addMessage(replyText, "agent");
+        speak(replyText, langSelect.value);
+      } catch (err) {
+        addMessage("Error connecting to server.", "agent");
+      }
+
+      status.innerText = "Click the button and speak";
+    };
+
+    recognition.onerror = (e) => {
+      status.innerText = "Error: " + e.error;
+    };
+
+    function addMessage(text, sender) {
+      const div = document.createElement("div");
+      div.className = "msg " + sender;
+      div.innerText = text;
+      conversation.appendChild(div);
+      div.scrollIntoView({ behavior: "smooth" });
+    }
+
+    function speak(text, lang) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang;
+      speechSynthesis.speak(utterance);
+    }
+  </script>
+</body>
+</html>
